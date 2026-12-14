@@ -1,5 +1,6 @@
 # Linux Administration Learnings
 
+Each topic has three parts: the commands I learned, two company scenario questions, and the answers using those commands.
 
 ---
 
