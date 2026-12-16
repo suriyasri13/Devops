@@ -302,3 +302,257 @@ The following were proposed during the session, but their outputs were not share
 - `journalctl` helps inspect NGINX service startup, reload, and shutdown events.
 - HTTP/1.1 supports persistent connections; HTTP/2 adds multiplexing; HTTP/3 uses QUIC over UDP.
 - TechNova remains a static website served over plain HTTP on port `8080`.
+
+
+
+# Forward Proxy and Reverse Proxy
+
+## 1. What is a proxy server?
+
+A **proxy server** is an intermediary between two systems. Instead of communicating directly, one system sends its request through the proxy, and the proxy handles communication with the destination.
+
+The two common types are:
+
+- **Forward proxy** — represents or serves the client side.
+- **Reverse proxy** — represents or serves the server side.
+
+The main difference is whose side the proxy sits on and what it is designed to protect or manage.
+
+---
+
+## 2. Forward Proxy
+
+A **forward proxy** sits between clients and the websites or services they want to access. The client sends its request to the proxy, and the proxy forwards the request to the destination server.
+
+### Request flow
+
+```text
+Client computer
+      |
+      | 1. Request to visit a website
+      v
+Forward Proxy
+      |
+      | 2. Forwards the request
+      v
+Internet / Destination website
+      |
+      | 3. Sends the response
+      v
+Forward Proxy
+      |
+      | 4. Returns the response
+      v
+Client computer
+```
+
+### Example
+
+Imagine an organisation has 100 employee computers. The organisation wants internet access to pass through one controlled gateway.
+
+Instead of every computer connecting directly to websites, employees' requests go through a forward proxy.
+
+The proxy can apply the organisation's internet-access rules before forwarding requests.
+
+### Common uses
+
+1. **Access control:** Allow or block access to selected websites.
+2. **Privacy at the destination:** The destination generally sees the proxy's public IP address rather than the client's direct public IP address. This does not guarantee anonymity.
+3. **Filtering:** Apply organisation policies to web requests.
+4. **Caching:** Cache eligible responses to reduce repeated downloads and bandwidth use.
+5. **Monitoring:** Record or audit requests according to the organisation's policies and applicable privacy rules.
+
+### Where is it commonly used?
+
+- Corporate and campus networks.
+- Managed internet gateways.
+- Content filtering systems.
+- Some privacy and web-access services.
+
+---
+
+## 3. Reverse Proxy
+
+A **reverse proxy** sits in front of one or more backend servers. Clients connect to the reverse proxy, and the reverse proxy forwards each request to an appropriate backend server.
+
+The client communicates with the reverse proxy as though it were the website's server. The backend server may not be directly exposed to the public internet.
+
+### Request flow
+
+```text
+Client / Web browser
+        |
+        | 1. Request for the application
+        v
+   Reverse Proxy
+        |
+        | 2. Selects a backend and forwards request
+        v
+   Backend application
+        |
+        | 3. Sends response
+        v
+   Reverse Proxy
+        |
+        | 4. Returns response to client
+        v
+Client / Web browser
+```
+
+### Example
+
+Suppose a company hosts an application with these backend services:
+
+- Website frontend: `127.0.0.1:3000`
+- Python / FastAPI application: `127.0.0.1:8000`
+- Another application service: `127.0.0.1:9000`
+
+NGINX can listen on the public HTTP/HTTPS ports and forward requests to the appropriate backend based on the URL path or hostname.
+
+For example:
+
+```text
+https://example.com/        -> frontend on 127.0.0.1:3000
+https://example.com/api/    -> API on 127.0.0.1:8000
+https://admin.example.com/  -> admin service on 127.0.0.1:9000
+```
+
+### Common uses
+
+1. **Backend protection:** Keep application servers off direct public exposure where appropriate.
+2. **Load balancing:** Distribute requests across multiple backend servers.
+3. **TLS termination:** Handle HTTPS certificates and encryption at the proxy, then communicate with a backend using the configured secure or internal connection.
+4. **Routing:** Send requests to different services based on hostname, URL path, or other rules.
+5. **Caching and compression:** Cache eligible responses and compress responses before sending them to clients.
+6. **Centralised controls:** Apply request limits, security headers, and logging at one entry point.
+
+### Where is it commonly used?
+
+- Web application hosting.
+- Microservices architectures.
+- API gateways and application entry points.
+- Applications with multiple backend servers.
+- Production deployments using NGINX, HAProxy, or cloud load balancers.
+
+---
+
+## 4. Forward Proxy vs Reverse Proxy
+
+| Comparison | Forward proxy | Reverse proxy |
+|---|---|---|
+| Sits in front of | Clients | Backend servers |
+| Represents | The client side | The server side |
+| Main purpose | Controls or mediates clients' outbound access | Receives inbound traffic and forwards it to backend services |
+| Typical direction | Client → proxy → internet/server | Client → proxy → backend server |
+| Destination usually sees | The forward proxy as the connecting client | The reverse proxy as the connecting client to the backend |
+| Common features | Filtering, access policy, outbound caching | Load balancing, TLS termination, routing, caching, backend protection |
+| Example software | Squid | NGINX, HAProxy, Apache HTTP Server |
+
+**Easy way to remember:**
+
+- Forward proxy: proxy for the **client**.
+- Reverse proxy: proxy for the **server**.
+
+---
+
+## 5. How NGINX works as a reverse proxy
+
+NGINX is commonly used as a reverse proxy. The `proxy_pass` directive tells NGINX where to send a request.
+
+### Example architecture
+
+```text
+Browser
+   |
+   | http://localhost:8081
+   v
+NGINX reverse proxy (port 8081)
+   |
+   | proxy_pass http://127.0.0.1:8000
+   v
+Backend application (port 8000)
+```
+
+In this example, the backend application must already be running and listening on `127.0.0.1:8000`.
+
+### Example NGINX server configuration
+
+This is an example configuration only. It does not need to be added to the existing TechNova site unless you are doing the reverse-proxy practical.
+
+```nginx
+server {
+    listen 8081;
+    server_name localhost;
+
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+### Explanation of the directives
+
+| Directive / variable | Purpose |
+|---|---|
+| `listen 8081;` | Makes NGINX listen on port 8081 for this example. |
+| `server_name localhost;` | Matches requests addressed to `localhost`. |
+| `location /` | Matches requests under the root URL path. |
+| `proxy_pass` | Forwards the request to the backend application. |
+| `proxy_set_header Host $host;` | Passes the original request host to the backend. |
+| `X-Real-IP $remote_addr` | Passes the client IP address observed by NGINX. |
+| `X-Forwarded-For $proxy_add_x_forwarded_for` | Preserves/appends the forwarded client IP chain. |
+| `X-Forwarded-Proto $scheme` | Tells the backend whether the original request used HTTP or HTTPS. |
+
+The backend should trust forwarded headers only from known, trusted proxy servers. Otherwise, a client may be able to supply misleading header values.
+
+### Basic configuration workflow
+
+After creating or editing an NGINX configuration file:
+
+```bash
+sudo nginx -t
+```
+
+This tests the configuration syntax and validity.
+
+If the test succeeds, reload NGINX:
+
+```bash
+sudo systemctl reload nginx
+```
+
+Then test the reverse-proxy URL, provided the backend application is running:
+
+```bash
+curl -i http://localhost:8081/
+```
+
+A successful proxy setup should return the response generated by the backend application. If the backend is not running or is unreachable, NGINX commonly returns a `502 Bad Gateway` response.
+
+---
+
+## 6. Can NGINX act as a forward proxy?
+
+NGINX is primarily used as a web server and reverse proxy. Its standard open-source HTTP proxy module is designed to proxy requests to upstream servers; it is not a general-purpose forward proxy with full support for ordinary browser proxying and HTTPS `CONNECT` tunnelling out of the box.
+
+A dedicated forward-proxy solution such as **Squid** is generally a more suitable choice when an organisation needs managed outbound web access, access-control lists, and HTTP/HTTPS proxy functionality.
+
+Do not assume that adding `proxy_pass` to an NGINX `server` block creates a complete forward proxy. `proxy_pass` is commonly used for reverse-proxying to an upstream application.
+
+---
+
+## 7. Important points to remember
+
+- A proxy is an intermediary that forwards communication between systems.
+- A forward proxy is positioned on the client side and manages outbound requests.
+- A reverse proxy is positioned in front of backend servers and manages inbound requests.
+- NGINX is widely used as a reverse proxy.
+- `proxy_pass` forwards requests from NGINX to an upstream backend.
+- Reverse proxies can provide routing, load balancing, TLS termination, caching, compression, and centralised access controls.
+- A reverse proxy does not automatically make an application secure; backend access, forwarded headers, TLS, authentication, and firewall rules still need correct configuration.
+
